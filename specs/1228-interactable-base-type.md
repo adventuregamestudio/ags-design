@@ -78,7 +78,8 @@ builtin managed struct RoomInteractable {
 
 `ID` keeps its current meaning: the index into `hotspot[]`, `object[]` or
 `character[]`. `IsInteractable` is always false for hotspot 0. A character is global, but
-is only interactable while it is in the current room.
+is only interactable while it is in the current room. `Type` is never `eLocationNothing`
+or `eLocationInvItem`.
 
 ### Inheritance
 
@@ -154,7 +155,7 @@ could be added later without scripts having to change.
 - `GUI` and `GUIControl`. They are on the screen rather than in the room, and handle
   clicks through their own events. They have no `RunInteraction`.
 - `InventoryItem`. It has interactions, but it isn't something seen in the room like a
-  hotspot, object or character. What it shares beyond the general members in question 4
+  hotspot, object or character. What it shares beyond the general members in question 1
   is mainly the interaction functions. `GetInteractableAtScreenXY` therefore never
   returns an item, unlike `GetLocationType`: an item under the cursor is in an
   inventory window, which is part of a GUI, so the result is null. Its
@@ -164,8 +165,56 @@ could be added later without scripts having to change.
 
 ## Open questions
 
-1. Is this narrow part acceptable as a first step, and in 4.0? Or should the whole
-   hierarchy be done in one batch later?
+1. How much of the hierarchy should this step include, and is it acceptable in 4.0?
+   - **a.** Only `RoomInteractable`, as proposed above.
+   - **b.** `RoomInteractable` and a `GameEntity` parent, as shown below.
+   - **c.** Nothing yet. Do the whole hierarchy, including graphics, in one batch later.
+
+   `GameEntity` would hold the members that aren't only about interaction: `ID`,
+   `ScriptName` and the custom property functions. `Region`, `WalkableArea`,
+   `InventoryItem`, `Dialog`, `GUI`, `GUIControl` and `AudioClip` have them too.
+   `Walkbehind` has only `ID` and `ScriptName`, so it is left out. The name comes from
+   @ivan-mogilko's experimental branch.
+
+   ```ags
+   builtin managed struct GameEntity {
+     readonly import attribute int ID;
+     readonly import attribute String ScriptName;
+     import int    GetProperty(const string property);
+     import String GetTextProperty(const string property);
+     import bool   SetProperty(const string property, int value);
+     import bool   SetTextProperty(const string property, const string value);
+   };
+
+   builtin managed struct RoomInteractable extends GameEntity {
+     readonly import attribute LocationType Type;
+     readonly import attribute bool IsInteractable;
+     import attribute String DisplayName;
+     import bool   IsInteractionAvailable(CursorMode);
+     import void   RunInteraction(CursorMode);
+   };
+   ```
+
+   ```
+   Anything
+     GameEntity
+       RoomInteractable
+         Hotspot
+         Object
+         Character
+       Region
+       WalkableArea
+       InventoryItem
+       Dialog
+       GUI
+       GUIControl
+       AudioClip
+   ```
+
+   I prefer a, to keep this step small, with `GameEntity` added later. Scripts wouldn't
+   need to change then, but the engine would have to keep the
+   `RoomInteractable::GetProperty` names registered for scripts that are already
+   compiled.
 2. Is `RoomInteractable` a good name? It means something in the room that the player can
    use a cursor mode on. Plain `Interactable` would be misleading, because inventory
    items have interactions too, and `eHit_Interactable` also covers GUIs, inventory items
@@ -173,25 +222,10 @@ could be added later without scripts having to change.
    is easily confused with `Object`, and `Location` matches `LocationType` but sounds
    like a place.
 3. Is the dispatch described below acceptable until there is a common C++ parent?
-4. Should there be a parent above `RoomInteractable` for `ID`, `ScriptName` and the custom
-   property functions? They aren't only about interaction: `Region`, `WalkableArea`,
-   `InventoryItem`, `Dialog`, `GUI`, `GUIControl` and `AudioClip` have them too.
-   `Walkbehind` has only `ID` and `ScriptName`, so it is left out. For example, using the
-   name `GameEntity` from @ivan-mogilko's experimental branch:
-
-   ```
-   Anything
-     GameEntity          ID, ScriptName, Get/SetProperty, Get/SetTextProperty
-       RoomInteractable  Type, IsInteractable, DisplayName,
-         Hotspot         IsInteractionAvailable, RunInteraction
-         Object
-         Character
-       Region, WalkableArea, InventoryItem, Dialog, GUI, GUIControl, AudioClip
-   ```
-
-   I would add it later, to keep this step small. Scripts wouldn't need to change, but
-   the engine would have to keep the `RoomInteractable::GetProperty` names registered for
-   scripts that are already compiled. Is that fine, or should it be part of this change?
+4. Is `LocationType` right for `Type`? It is what `GetLocationType` returns, so existing
+   checks carry over, but its name doesn't match and two of its values never apply.
+   Renaming it would affect `GetLocationType` and existing scripts. Or should `Type` be
+   left out, since `as` already gives the type?
 
 ## Implementation notes
 
