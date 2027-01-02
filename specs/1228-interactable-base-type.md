@@ -144,10 +144,11 @@ different handles for the same thing.
   `RunInteraction` takes an event number instead of a `CursorMode`.
 - `GUI` and `GUIControl`. They are on the screen rather than in the room, and handle
   clicks through their own events. They have no `RunInteraction`.
-- `InventoryItem`. It is shown in an inventory window, so it has no position in the
-  room. It is close to fitting, though: it has all the shared members, and only
-  `IsInteractionAvailable` is declared differently (`int` instead of `bool`). See
-  question 4.
+- `InventoryItem`. It has interactions, but it isn't something seen in the room like a
+  hotspot, object or character. What it shares beyond the general members in question 4
+  is mainly the interaction functions. `GetInteractableAtScreenXY` therefore never
+  returns an item, unlike `GetLocationType`: an item under the cursor is in an
+  inventory window, which is part of a GUI, so the result is null.
 - The room list and navigation described above. Those would be separate proposals.
 
 ## Open questions
@@ -155,14 +156,9 @@ different handles for the same thing.
 1. Is this narrow part acceptable as a first step, and in 4.0? Or should the whole
    hierarchy be done in one batch later?
 2. Is `Interactable` a good name? It matches `eHit_Interactable`. A broader parent
-   could still go above it later (see question 5).
+   could still go above it later (see question 4).
 3. Is the dispatch described below acceptable until there is a common C++ parent?
-4. Should `InventoryItem` be an `Interactable` too? If so, is `IsInteractable` always
-   true for an item, or only when the player has it? And should
-   `GetInteractableAtScreenXY` return the item under the cursor, as `GetLocationType`
-   does? That last part is best decided now, because returning items later would change
-   how existing scripts behave.
-5. Should there be a parent above `Interactable` for `ID`, `ScriptName` and the custom
+4. Should there be a parent above `Interactable` for `ID`, `ScriptName` and the custom
    property functions? They aren't only about interaction: `Region`, `WalkableArea`,
    `InventoryItem`, `GUI`, `GUIControl` and `AudioClip` have them too. For example,
    using the name `GameEntity` from @ivan-mogilko's experimental branch:
@@ -210,7 +206,8 @@ is fixed in its own commit.
 - Compiler tests for the conversion to the base type, the `as` cast, and calls to
   inherited members.
 - In a test game: `GetInteractableAtScreenXY` agrees with `GetLocationType` over a
-  hotspot, an object, a character, empty space and a GUI.
+  hotspot, an object, a character, empty space and a GUI. Over an item in an inventory
+  window it returns null.
 - Disabling a hotspot, or making an object not clickable, changes `IsInteractable`
   immediately.
 - Existing scripts, and a plugin that imports the old names, still work.
