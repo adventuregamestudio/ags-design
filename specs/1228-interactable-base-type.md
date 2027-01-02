@@ -1,4 +1,4 @@
-# Interactable: a base type for Hotspot, Object and Character
+# RoomInteractable: a base type for Hotspot, Object and Character
 
 - **Issue:** https://github.com/adventuregamestudio/ags/issues/1228
 - **Author:** @edmundito
@@ -42,7 +42,7 @@ my own private modules to determine what's interactable in the room are examples
 
 ## Proposal
 
-1. Add a built-in `Interactable` struct. `Hotspot`, `Object` and `Character` extend
+1. Add a built-in `RoomInteractable` struct. `Hotspot`, `Object` and `Character` extend
    it, the same way `Button` and `Label` extend `GUIControl`.
 2. Move the members that are declared identically on all three types to it.
    Everything else stays where it is.
@@ -56,7 +56,7 @@ my own private modules to determine what's interactable in the room are examples
 ### The struct
 
 ```ags
-builtin managed struct Interactable {
+builtin managed struct RoomInteractable {
   // New
   /// eLocationHotspot, eLocationObject or eLocationCharacter.
   readonly import attribute LocationType Type;
@@ -77,23 +77,23 @@ builtin managed struct Interactable {
 ```
 
 `ID` keeps its current meaning: the index into `hotspot[]`, `object[]` or
-`character[]`. `IsInteractable` is always false for hotspot 0, and for a
-character in another room.
+`character[]`. `IsInteractable` is always false for hotspot 0. A character is global, but
+is only interactable while it is in the current room.
 
 ### Inheritance
 
 ```
 Anything
-  Interactable
+  RoomInteractable
     Hotspot
     Object
     Character
 ```
 
 ```ags
-builtin managed struct Hotspot   extends Interactable { /* hotspot-only members */ };
-builtin managed struct Object    extends Interactable { /* object-only members */ };
-builtin managed struct Character extends Interactable { /* character-only members */ };
+builtin managed struct Hotspot   extends RoomInteractable { /* hotspot-only members */ };
+builtin managed struct Object    extends RoomInteractable { /* object-only members */ };
+builtin managed struct Character extends RoomInteractable { /* character-only members */ };
 ```
 
 ### Lookups
@@ -101,8 +101,8 @@ builtin managed struct Character extends Interactable { /* character-only member
 ```ags
 builtin struct Room {
   // ... existing members ...
-  import static Interactable* GetInteractableAtScreenXY(int x, int y);
-  import static Interactable* GetInteractableAtRoomXY(int x, int y);
+  import static RoomInteractable* GetInteractableAtScreenXY(int x, int y);
+  import static RoomInteractable* GetInteractableAtRoomXY(int x, int y);
 };
 ```
 
@@ -112,7 +112,7 @@ They are on `Room` because each of the three types already has its own
 ### Example
 
 ```ags
-Interactable* i = Room.GetInteractableAtScreenXY(mouse.x, mouse.y);
+RoomInteractable* i = Room.GetInteractableAtScreenXY(mouse.x, mouse.y);
 if (i != null) {
   i.RunInteraction(eModeLookat);
   Character* c = i as Character;
@@ -123,13 +123,14 @@ if (i != null) {
 ## Compatibility
 
 - **Scripts:** existing calls such as `hotspot[3].RunInteraction(eModeLookat)` keep
-  working. A script that already defines its own `Interactable` would have to rename it.
+  working. A script that already defines its own `RoomInteractable` would have to rename it.
 - **Plugins and compiled scripts:** existing function names such as
   `Hotspot::RunInteraction^1` stay registered.
 - **Projects and saved games:** no format changes.
 - **Room changes:** a `Hotspot*` or `Object*` kept across a room change still refers
-  to whatever has that ID in the new room. `Interactable*` behaves the same way.
-  This doesn't fix that or make it worse.
+  to whatever has that ID in the new room, while a `Character*` stays the same
+  character. `RoomInteractable*` behaves like whichever type it holds. This doesn't fix
+  that or make it worse.
 
 ## Alternatives
 
@@ -137,44 +138,59 @@ A separate wrapper type, returned by the lookups and holding a type and ID, woul
 leave the existing types alone. But there would be no shared members, and two
 different handles for the same thing.
 
+Another option is to split the type in two, with `DisplayName` and the interaction
+functions in a parent that `InventoryItem` could extend as well. Code that handles room
+things and inventory items together, such as a verb coin, could then use one type. But
+the extra level would serve only `InventoryItem`, and the lookups never return items. It
+could be added later without scripts having to change.
+
 ## Out of scope
 
 - Shared graphics or transform types.
 - `Region`. It reacts to characters standing or walking on it, not to clicks, and its
-  `RunInteraction` takes an event number instead of a `CursorMode`.
+  `RunInteraction` takes an event number instead of a `CursorMode`. The numbers mean
+  different things: 1 is `eModeLookat`, but "walks onto" for a region. Adding
+  `IsInteractionAvailable` to it would be a separate change.
 - `GUI` and `GUIControl`. They are on the screen rather than in the room, and handle
   clicks through their own events. They have no `RunInteraction`.
 - `InventoryItem`. It has interactions, but it isn't something seen in the room like a
   hotspot, object or character. What it shares beyond the general members in question 4
   is mainly the interaction functions. `GetInteractableAtScreenXY` therefore never
   returns an item, unlike `GetLocationType`: an item under the cursor is in an
-  inventory window, which is part of a GUI, so the result is null.
+  inventory window, which is part of a GUI, so the result is null. Its
+  `IsInteractionAvailable` should return `bool` instead of `int`, like the others, but
+  that is a separate small change.
 - The room list and navigation described above. Those would be separate proposals.
 
 ## Open questions
 
 1. Is this narrow part acceptable as a first step, and in 4.0? Or should the whole
    hierarchy be done in one batch later?
-2. Is `Interactable` a good name? It matches `eHit_Interactable`. A broader parent
-   could still go above it later (see question 4).
+2. Is `RoomInteractable` a good name? It means something in the room that the player can
+   use a cursor mode on. Plain `Interactable` would be misleading, because inventory
+   items have interactions too, and `eHit_Interactable` also covers GUIs, inventory items
+   and regions. `RoomEntity` would also describe regions and walkable areas, `RoomObject`
+   is easily confused with `Object`, and `Location` matches `LocationType` but sounds
+   like a place.
 3. Is the dispatch described below acceptable until there is a common C++ parent?
-4. Should there be a parent above `Interactable` for `ID`, `ScriptName` and the custom
+4. Should there be a parent above `RoomInteractable` for `ID`, `ScriptName` and the custom
    property functions? They aren't only about interaction: `Region`, `WalkableArea`,
-   `InventoryItem`, `GUI`, `GUIControl` and `AudioClip` have them too. For example,
-   using the name `GameEntity` from @ivan-mogilko's experimental branch:
+   `InventoryItem`, `Dialog`, `GUI`, `GUIControl` and `AudioClip` have them too.
+   `Walkbehind` has only `ID` and `ScriptName`, so it is left out. For example, using the
+   name `GameEntity` from @ivan-mogilko's experimental branch:
 
    ```
    Anything
      GameEntity          ID, ScriptName, Get/SetProperty, Get/SetTextProperty
-       Interactable      Type, IsInteractable, DisplayName,
+       RoomInteractable  Type, IsInteractable, DisplayName,
          Hotspot         IsInteractionAvailable, RunInteraction
          Object
          Character
-       Region, WalkableArea, InventoryItem, GUI, GUIControl, AudioClip
+       Region, WalkableArea, InventoryItem, Dialog, GUI, GUIControl, AudioClip
    ```
 
    I would add it later, to keep this step small. Scripts wouldn't need to change, but
-   the engine would have to keep the `Interactable::GetProperty` names registered for
+   the engine would have to keep the `RoomInteractable::GetProperty` names registered for
    scripts that are already compiled. Is that fine, or should it be part of this change?
 
 ## Implementation notes
@@ -189,7 +205,7 @@ common C++ parent would be cleaner in the long term, but first needs data and ru
 classes separated. Switching to it later wouldn't change the script API.
 
 **Compiler.** To check first: calling a base member through `Hotspot*`, converting
-`Hotspot*` to `Interactable*`, and RTTI listing `Interactable` as the parent. Any gap
+`Hotspot*` to `RoomInteractable*`, and RTTI listing `RoomInteractable` as the parent. Any gap
 is fixed in its own commit.
 
 **Suggested order**
@@ -197,7 +213,7 @@ is fixed in its own commit.
 1. Engine: share the "is it interactable" checks between the existing hit-tests.
 2. Compiler: only if the check above finds a gap.
 3. Engine: add the dispatch.
-4. Script API: add `Interactable` and the `Room` functions.
+4. Script API: add `RoomInteractable` and the `Room` functions.
 5. Editor: declare them in `agsdefns.sh`.
 6. Manual pages.
 
